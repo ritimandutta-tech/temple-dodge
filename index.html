@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cosmic Frontier — Conical Sector Survey Map</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<style>
+  :root{ --gold:#ffe3a0; --cyan:#00f3ff; --void:#04050a; }
+  html,body{ margin:0; padding:0; overflow:hidden; height:100%; width:100%; background:var(--void); font-family:'JetBrains Mono', monospace; color:#dbe4ee; }
+  .font-display{ font-family:'Orbitron', sans-serif; }
+  #canvas-wrap{ position:fixed; inset:0; }
+  canvas{ display:block; }
+  .panel{ backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  .glow-cyan{ text-shadow: 0 0 8px rgba(0,243,255,0.65), 0 0 2px rgba(0,243,255,0.9); }
+  .glow-gold{ text-shadow: 0 0 8px rgba(255,227,160,0.55); }
+  .btn{ transition: all .15s ease; letter-spacing:.04em; }
+  .btn:hover{ background: rgba(0,243,255,0.08); border-color: rgba(0,243,255,0.5); color:#fff; }
+  .btn.active{ background: rgba(0,243,255,0.14); border-color: var(--cyan); color:#fff; box-shadow: 0 0 12px rgba(0,243,255,0.25) inset; }
+
+  input[type=range]{ -webkit-appearance:none; appearance:none; height:3px; border-radius:2px; background: linear-gradient(90deg, rgba(0,243,255,.5), rgba(255,227,160,.5)); outline:none; width:100%; }
+  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; appearance:none; width:13px; height:13px; border-radius:50%; background:#fff; border:2px solid var(--cyan); box-shadow: 0 0 8px rgba(0,243,255,0.8); cursor:pointer; margin-top:-5px; }
+  input[type=range]::-moz-range-thumb{ width:13px; height:13px; border-radius:50%; background:#fff; border:2px solid var(--cyan); box-shadow: 0 0 8px rgba(0,243,255,0.8); cursor:pointer; }
+
+  ::-webkit-scrollbar{ width:6px; height:6px; }
+  ::-webkit-scrollbar-thumb{ background:#2a3240; border-radius:4px; }
+  .scan-line{ background: repeating-linear-gradient(0deg, rgba(0,243,255,0.035) 0px, rgba(0,243,255,0.035) 1px, transparent 1px, transparent 3px); }
+
+  .fade-ui{ transition: opacity .35s ease, transform .35s ease; }
+  .hidden-ui{ opacity:0; pointer-events:none; }
+  .hidden-ui.from-right{ transform:translateX(8px); }
+  .hidden-ui.from-top{ transform:translateY(-8px); }
+
+  #loading-overlay{ position:fixed; inset:0; z-index:70; background:var(--void); display:flex; flex-direction:column; align-items:center; justify-content:center; transition: opacity .5s ease; }
+  .pulse-dot{ animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse{ 0%,100%{opacity:.3;} 50%{opacity:1;} }
+  .tick{ font-size:9px; color:#5b6879; letter-spacing:.03em; }
+</style>
+</head>
+<body>
+
+<div id="loading-overlay">
+  <div class="font-display text-xl tracking-widest text-cyan-300 glow-cyan mb-3">COSMIC FRONTIER</div>
+  <div class="tick pulse-dot">INTEGRATING &Lambda;CDM COMOVING DISTANCE TABLE&hellip;</div>
+</div>
+
+<div id="canvas-wrap"></div>
+<div class="fixed inset-0 pointer-events-none scan-line opacity-40 z-10"></div>
+
+<!-- TOP BAR -->
+<div id="top-bar" class="fade-ui from-top fixed top-0 left-0 right-0 z-30 panel bg-black/60 border-b border-gray-800 px-4 py-2.5 flex flex-wrap items-center gap-3 justify-between">
+  <div class="flex items-center gap-3">
+    <div class="font-display text-sm font-bold tracking-[0.2em] text-cyan-300 glow-cyan whitespace-nowrap">COSMIC&nbsp;FRONTIER</div>
+    <div class="hidden md:block tick border-l border-gray-700 pl-3">CONICAL SECTOR SURVEY &middot; &Lambda;CDM VOLUME</div>
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5">
+    <button id="btn-autorotate" class="btn text-[10px] uppercase px-2.5 py-1.5 rounded border border-gray-700 text-gray-300">Auto-Orbit</button>
+    <button id="btn-resetview" class="btn text-[10px] uppercase px-2.5 py-1.5 rounded border border-gray-700 text-gray-300">Reset View</button>
+    <button id="btn-wireframe" class="btn active text-[10px] uppercase px-2.5 py-1.5 rounded border border-gray-700 text-gray-300">Survey Bounds</button>
+    <button id="btn-hideui" class="btn text-[10px] uppercase px-2.5 py-1.5 rounded border border-gray-700 text-gray-300">Hide UI</button>
+  </div>
+</div>
+
+<!-- RIGHT TELEMETRY PANEL -->
+<div id="right-panel" class="fade-ui from-right fixed top-14 right-0 z-30 panel bg-black/60 border border-gray-800 rounded-l-md w-80 max-h-[calc(100vh-4.5rem)] overflow-y-auto">
+  <div class="px-4 py-3 border-b border-gray-800">
+    <div class="font-display text-[11px] tracking-[0.15em] text-cyan-300 glow-cyan">LIVE TELEMETRY</div>
+    <div class="tick">Sector Survey Feed &middot; Earth-Origin Frame</div>
+  </div>
+
+  <div class="px-4 py-3 border-b border-gray-800 space-y-1.5">
+    <div class="tick">ACTIVE PLOTTED OBJECTS</div>
+    <div id="stat-count" class="font-display text-2xl" style="color:var(--gold);">0</div>
+    <div class="flex gap-3 tick">
+      <span>GAL <span id="stat-gal" style="color:var(--gold);">0</span></span>
+      <span>QSO <span id="stat-qso" style="color:var(--cyan);">0</span></span>
+      <span>/ <span id="stat-total-cap">0</span> TOTAL</span>
+    </div>
+  </div>
+
+  <div class="px-4 py-3 border-b border-gray-800 space-y-2">
+    <div class="flex justify-between items-baseline">
+      <span class="tick">REDSHIFT SLICE (z)</span>
+      <span id="zslice-label" class="text-[11px] text-cyan-300">0.500</span>
+    </div>
+    <input id="z-slice" type="range" min="0" max="0.5" step="0.002" value="0.5">
+    <div class="flex justify-between tick"><span>0.000</span><span>0.500</span></div>
+  </div>
+
+  <div class="px-4 py-3 border-b border-gray-800 space-y-2">
+    <div class="flex justify-between items-baseline">
+      <span class="tick">INSIDE-OUT SCALE MULT.</span>
+      <span id="sizemult-label" class="text-[11px] text-cyan-300">2.20</span>
+    </div>
+    <input id="size-mult" type="range" min="0" max="6" step="0.05" value="2.2">
+    <div class="tick">Point radius grows with z — outward objects render larger for depth legibility.</div>
+  </div>
+
+  <div class="px-4 py-3 border-b border-gray-800 grid grid-cols-2 gap-3">
+    <div class="col-span-2">
+      <div class="tick">COMOVING DIST. @ SLICE</div>
+      <div id="stat-dist-slice" class="text-sm mt-0.5" style="color:var(--gold);">0 Mpc</div>
+    </div>
+    <div class="col-span-2">
+      <div class="tick">COMOVING BASE DIST. (z=0.5)</div>
+      <div id="stat-dist-base" class="text-sm mt-0.5 text-cyan-300">0 Mpc</div>
+    </div>
+    <div>
+      <div class="tick">LOOKBACK</div>
+      <div id="stat-lookback" class="text-cyan-300 text-sm mt-0.5">0.00 Gyr</div>
+    </div>
+    <div>
+      <div class="tick">H(z) @ SLICE</div>
+      <div id="stat-hz" class="text-cyan-300 text-sm mt-0.5">70.0</div>
+    </div>
+  </div>
+
+  <div class="px-4 py-3 border-b border-gray-800 space-y-1">
+    <div class="tick mb-1">COSMOLOGICAL PARAMETERS</div>
+    <div class="flex justify-between text-[11px]"><span class="text-gray-400">H&#8320;</span><span>70.0 km/s/Mpc</span></div>
+    <div class="flex justify-between text-[11px]"><span class="text-gray-400">&Omega;<sub>M</sub></span><span>0.300</span></div>
+    <div class="flex justify-between text-[11px]"><span class="text-gray-400">&Omega;<sub>&Lambda;</sub></span><span>0.700</span></div>
+    <div class="flex justify-between text-[11px]"><span class="text-gray-400">&theta; (half-angle)</span><span>35.0&deg;</span></div>
+  </div>
+
+  <div class="px-4 py-3 border-b border-gray-800 space-y-2">
+    <div class="flex justify-between items-baseline">
+      <span class="tick">PARTICLE COUNT</span>
+      <span id="count-label" class="text-[11px] text-cyan-300">75,000</span>
+    </div>
+    <input id="particle-slider" type="range" min="5000" max="150000" step="1000" value="75000">
+    <button id="btn-regenerate" class="btn w-full text-[10px] uppercase px-2.5 py-1.5 rounded border border-gray-700 text-gray-300 mt-1">Regenerate Sector</button>
+  </div>
+
+  <div class="px-4 py-3">
+    <div class="tick mb-1.5">LEGEND</div>
+    <div class="flex items-center gap-2 text-[11px] mb-1">
+      <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--gold); box-shadow:0 0 6px var(--gold);"></span> Galaxies
+    </div>
+    <div class="flex items-center gap-2 text-[11px] mb-1">
+      <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--cyan); box-shadow:0 0 6px var(--cyan);"></span> Quasars (QSO)
+    </div>
+    <div class="flex items-center gap-2 text-[11px]">
+      <span class="w-2.5 h-3 inline-block border border-cyan-500/50"></span> Survey boundary (cone + cap)
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+
+/* ============================== COSMOLOGY: NUMERICAL INTEGRATION ============================== */
+const C_KMS = 299792.458;      // speed of light, km/s
+const H0 = 70.0;               // km/s/Mpc
+const OMEGA_M = 0.3;
+const OMEGA_L = 0.7;
+const D_H = C_KMS / H0;        // Hubble distance, Mpc
+const HUBBLE_GYR = 977.8 / H0; // Hubble time, Gyr
+const Z_MAX = 0.5;
+const THETA_DEG = 35.0;
+const THETA_RAD = THETA_DEG * Math.PI / 180;
+const TABLE_N = 2000;          // integration resolution
+
+function Efunc(z){
+  return Math.sqrt(OMEGA_M * Math.pow(1+z, 3) + OMEGA_L);
+}
+
+// Precompute cumulative comoving-distance & lookback-time tables via composite Simpson's rule
+// d_c(z) = D_H * INTEGRAL[0..z]  dz' / E(z')
+// t_L(z)  = t_H  * INTEGRAL[0..z]  dz' / ((1+z') * E(z'))
+let zTable = new Float64Array(TABLE_N+1);
+let dcTable = new Float64Array(TABLE_N+1);   // Mpc
+let tlTable = new Float64Array(TABLE_N+1);   // Gyr
+
+(function buildTables(){
+  const dz = Z_MAX / TABLE_N;
+  let accD = 0, accT = 0;
+  zTable[0] = 0; dcTable[0] = 0; tlTable[0] = 0;
+  // Simpson's rule applied per table step (using the interval midpoint) for high accuracy at negligible cost.
+  for(let i=1;i<=TABLE_N;i++){
+    const z0 = (i-1)*dz;
+    const z1 = i*dz;
+    const zm = (z0+z1)/2;
+    const f0d = 1/Efunc(z0), f1d = 1/Efunc(z1), fmd = 1/Efunc(zm);
+    accD += (dz/6) * (f0d + 4*fmd + f1d); // Simpson on this sub-interval
+    const f0t = 1/((1+z0)*Efunc(z0)), f1t = 1/((1+z1)*Efunc(z1)), fmt = 1/((1+zm)*Efunc(zm));
+    accT += (dz/6) * (f0t + 4*fmt + f1t);
+    zTable[i] = z1;
+    dcTable[i] = D_H * accD;
+    tlTable[i] = HUBBLE_GYR * accT;
+  }
+})();
+
+const R_MAX = dcTable[TABLE_N]; // comoving base distance at z=0.5, Mpc
+
+function comovingDistance(z){
+  z = Math.max(0, Math.min(Z_MAX, z));
+  const f = z / Z_MAX * TABLE_N;
+  const i = Math.min(TABLE_N-1, Math.floor(f));
+  const t = f - i;
+  return dcTable[i]*(1-t) + dcTable[i+1]*t;
+}
+function lookbackTime(z){
+  z = Math.max(0, Math.min(Z_MAX, z));
+  const f = z / Z_MAX * TABLE_N;
+  const i = Math.min(TABLE_N-1, Math.floor(f));
+  const t = f - i;
+  return tlTable[i]*(1-t) + tlTable[i+1]*t;
+}
+function hubbleParam(z){ return H0 * Efunc(z); }
+
+// Inverse: given comoving distance r (Mpc), find redshift z via binary search on the monotonic table
+function redshiftFromDistance(r){
+  let lo=0, hi=TABLE_N;
+  while(lo<hi){
+    const mid=(lo+hi)>>1;
+    if(dcTable[mid] < r) lo=mid+1; else hi=mid;
+  }
+  if(lo===0) return 0;
+  const z0=zTable[lo-1], z1=zTable[lo], d0=dcTable[lo-1], d1=dcTable[lo];
+  const t = (d1-d0)>1e-9 ? (r-d0)/(d1-d0) : 0;
+  return z0 + (z1-z0)*t;
+}
+
+const COLOR_GALAXY = new THREE.Color(0xffe3a0);
+const COLOR_QSO = new THREE.Color(0x00f3ff);
+
+/* ============================== THREE SETUP ============================== */
+const wrap = document.getElementById('canvas-wrap');
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x04050a, 0.00028);
+
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth/window.innerHeight, 1, 200000);
+camera.position.set(1600, 900, 1600);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'low-power' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x04050a, 1);
+wrap.appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 5;
+controls.maxDistance = 20000;
+controls.target.set(0, R_MAX*0.45, 0);
+controls.autoRotate = false;
+controls.autoRotateSpeed = 0.35;
+
+// Backdrop starfield (cheap, single draw call, purely for orientation)
+(function addBackdropStars(){
+  const n = 2200;
+  const g = new THREE.BufferGeometry();
+  const p = new Float32Array(n*3);
+  for(let i=0;i<n;i++){
+    const r = R_MAX*3 + Math.random()*R_MAX*1.2;
+    const th = Math.random()*Math.PI*2, ph = Math.acos((Math.random()*2)-1);
+    p[i*3]   = r*Math.sin(ph)*Math.cos(th);
+    p[i*3+1] = r*Math.cos(ph);
+    p[i*3+2] = r*Math.sin(ph)*Math.sin(th);
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(p,3));
+  const m = new THREE.PointsMaterial({ color:0x445066, size:2, sizeAttenuation:false, transparent:true, opacity:0.45 });
+  scene.add(new THREE.Points(g,m));
+})();
+
+// Earth marker at apex/origin
+const originMarker = new THREE.Mesh(new THREE.SphereGeometry(R_MAX*0.006, 16, 16), new THREE.MeshBasicMaterial({ color:0x00f3ff }));
+scene.add(originMarker);
+scene.add(new THREE.PointLight(0x00f3ff, 1, R_MAX*0.1));
+
+/* ============================== SURVEY BOUNDARY WIREFRAME (cone + hemispherical cap) ============================== */
+const boundaryGroup = new THREE.Group();
+
+// Conical lateral surface: apex at Earth (origin), opening upward (+Y) to half-angle THETA_RAD, height = comoving base distance projected
+const coneRadius = R_MAX * Math.sin(THETA_RAD);
+const coneHeight = R_MAX * Math.cos(THETA_RAD);
+const coneGeo = new THREE.ConeGeometry(coneRadius, coneHeight, 48, 1, true);
+coneGeo.rotateX(Math.PI);              // flip so apex points toward origin
+coneGeo.translate(0, coneHeight/2, 0); // shift apex to y=0, base to y=coneHeight
+const coneWire = new THREE.LineSegments(
+  new THREE.WireframeGeometry(coneGeo),
+  new THREE.LineBasicMaterial({ color:0x00f3ff, transparent:true, opacity:0.28 })
+);
+boundaryGroup.add(coneWire);
+
+// Spherical cap at the outer (z_max) boundary: sphere centered at Earth, thetaLength = THETA_RAD from the +Y pole
+const capGeo = new THREE.SphereGeometry(R_MAX, 48, 24, 0, Math.PI*2, 0, THETA_RAD);
+const capWire = new THREE.LineSegments(
+  new THREE.WireframeGeometry(capGeo),
+  new THREE.LineBasicMaterial({ color:0xffe3a0, transparent:true, opacity:0.22 })
+);
+boundaryGroup.add(capWire);
+
+// Rim circle at the cone/cap boundary for emphasis
+const rimPts = [];
+for(let i=0;i<=64;i++){
+  const a = (i/64)*Math.PI*2;
+  rimPts.push(new THREE.Vector3(coneRadius*Math.cos(a), coneHeight, coneRadius*Math.sin(a)));
+}
+const rimGeo = new THREE.BufferGeometry().setFromPoints(rimPts);
+const rimLine = new THREE.Line(rimGeo, new THREE.LineBasicMaterial({ color:0x00f3ff, transparent:true, opacity:0.55 }));
+boundaryGroup.add(rimLine);
+
+scene.add(boundaryGroup);
+
+/* ============================== SHADER MATERIAL: single draw call, inside-out sizing, GPU redshift clipping ============================== */
+const vertexShader = `
+  attribute vec3 aColor;
+  attribute float aZ;
+  uniform float uMaxZ;
+  uniform float uSizeMult;
+  uniform float uBaseSize;
+  varying vec3 vColor;
+  varying float vVisible;
+  void main(){
+    vColor = aColor;
+    vVisible = (aZ <= uMaxZ) ? 1.0 : 0.0;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    // INSIDE-OUT SCALING: point size grows with redshift (distance from Earth) so the far boundary
+    // of the survey reads clearly instead of vanishing under perspective attenuation.
+    float sizeAtten = uBaseSize * (1.0 + aZ * uSizeMult) * (300.0 / -mvPosition.z);
+    gl_PointSize = vVisible > 0.5 ? clamp(sizeAtten, 1.0, 26.0) : 0.0;
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`;
+const fragmentShader = `
+  varying vec3 vColor;
+  varying float vVisible;
+  void main(){
+    if(vVisible < 0.5) discard;
+    vec2 uv = gl_PointCoord - vec2(0.5);
+    float d = length(uv);
+    if(d > 0.5) discard;
+    float glow = smoothstep(0.5, 0.0, d);
+    gl_FragColor = vec4(vColor, glow);
+  }
+`;
+
+const pointsMaterial = new THREE.ShaderMaterial({
+  vertexShader, fragmentShader,
+  uniforms: {
+    uMaxZ: { value: Z_MAX },
+    uSizeMult: { value: 2.2 },
+    uBaseSize: { value: 2.4 }
+  },
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending
+});
+
+let pointsGeometry = new THREE.BufferGeometry();
+let pointCloud = new THREE.Points(pointsGeometry, pointsMaterial);
+scene.add(pointCloud);
+
+let zValues, classFlags, sortedZIndex = [];
+
+/* ============================== POINT GENERATION: conical-sector + hemispherical cap volume ============================== */
+// Sampling strategy for uniform density within the sector volume:
+//  - cos(theta) uniform in [cos(THETA_RAD), 1]  -> uniform-per-solid-angle direction inside the cone
+//  - phi uniform in [0, 2*PI]                    -> full azimuthal symmetry
+//  - r = R_MAX * cbrt(random())                  -> uniform-per-volume radial sampling
+//  - z = redshiftFromDistance(r)                 -> exact inverse of the numerically-integrated d_c(z)
+function generateSectorData(n){
+  const pos = new Float32Array(n*3);
+  const col = new Float32Array(n*3);
+  const zArr = new Float32Array(n);
+  const clsArr = new Uint8Array(n);
+
+  const cosThetaMax = Math.cos(THETA_RAD);
+
+  for(let i=0;i<n;i++){
+    const cosT = cosThetaMax + Math.random()*(1 - cosThetaMax);
+    const sinT = Math.sqrt(1 - cosT*cosT);
+    const phi = Math.random() * Math.PI * 2;
+
+    const r = R_MAX * Math.cbrt(Math.random());
+    const z = redshiftFromDistance(r);
+
+    const y = r * cosT;
+    const hr = r * sinT;
+    const x = hr * Math.cos(phi);
+    const zc = hr * Math.sin(phi);
+
+    pos[i*3]=x; pos[i*3+1]=y; pos[i*3+2]=zc;
+
+    const isQso = Math.random() < 0.04 + (z/Z_MAX)*0.05;
+    clsArr[i] = isQso ? 1 : 0;
+    const c = isQso ? COLOR_QSO : COLOR_GALAXY;
+    const b = 0.75 + Math.random()*0.5;
+    col[i*3]=c.r*b; col[i*3+1]=c.g*b; col[i*3+2]=c.b*b;
+
+    zArr[i] = z;
+  }
+  return { pos, col, zArr, clsArr };
+}
+
+function buildGeometry(data){
+  zValues = data.zArr; classFlags = data.clsArr;
+  pointsGeometry.dispose();
+  pointsGeometry = new THREE.BufferGeometry();
+  pointsGeometry.setAttribute('position', new THREE.BufferAttribute(data.pos, 3));
+  pointsGeometry.setAttribute('aColor', new THREE.BufferAttribute(data.col, 3));
+  pointsGeometry.setAttribute('aZ', new THREE.BufferAttribute(data.zArr, 1));
+  pointsGeometry.computeBoundingSphere();
+  pointCloud.geometry = pointsGeometry;
+
+  sortedZIndex = Array.from(zValues.keys()).sort((a,b)=>zValues[a]-zValues[b]);
+  el('stat-total-cap').textContent = zValues.length.toLocaleString();
+  updateTelemetry();
+}
+
+/* ============================== TELEMETRY ============================== */
+const el = id => document.getElementById(id);
+
+function countUpTo(maxZ){
+  let lo=0, hi=sortedZIndex.length;
+  while(lo<hi){ const m=(lo+hi)>>1; if(zValues[sortedZIndex[m]] <= maxZ) lo=m+1; else hi=m; }
+  let gal=0, qso=0;
+  for(let i=0;i<lo;i++){ if(classFlags[sortedZIndex[i]]===1) qso++; else gal++; }
+  return { total: lo, gal, qso };
+}
+
+let currentSliceZ = Z_MAX;
+
+function updateTelemetry(){
+  pointsMaterial.uniforms.uMaxZ.value = currentSliceZ;
+  const stats = countUpTo(currentSliceZ);
+  el('stat-count').textContent = stats.total.toLocaleString();
+  el('stat-gal').textContent = stats.gal.toLocaleString();
+  el('stat-qso').textContent = stats.qso.toLocaleString();
+
+  el('zslice-label').textContent = currentSliceZ.toFixed(3);
+  el('stat-dist-slice').textContent = `${Math.round(comovingDistance(currentSliceZ)).toLocaleString()} Mpc`;
+  el('stat-dist-base').textContent = `${Math.round(R_MAX).toLocaleString()} Mpc`;
+  el('stat-lookback').textContent = `${lookbackTime(currentSliceZ).toFixed(2)} Gyr`;
+  el('stat-hz').textContent = hubbleParam(currentSliceZ).toFixed(1);
+}
+
+/* ============================== UI EVENTS ============================== */
+el('z-slice').addEventListener('input', (e)=>{
+  currentSliceZ = parseFloat(e.target.value);
+  updateTelemetry();
+});
+
+el('size-mult').addEventListener('input', (e)=>{
+  const v = parseFloat(e.target.value);
+  pointsMaterial.uniforms.uSizeMult.value = v;
+  el('sizemult-label').textContent = v.toFixed(2);
+});
+
+el('particle-slider').addEventListener('input', (e)=>{
+  el('count-label').textContent = parseInt(e.target.value).toLocaleString();
+});
+el('btn-regenerate').addEventListener('click', ()=>{
+  const n = parseInt(el('particle-slider').value);
+  buildGeometry(generateSectorData(n));
+});
+
+let autoRotate = false;
+el('btn-autorotate').addEventListener('click', (e)=>{
+  autoRotate = !autoRotate;
+  controls.autoRotate = autoRotate;
+  e.currentTarget.classList.toggle('active', autoRotate);
+});
+
+el('btn-resetview').addEventListener('click', ()=>{
+  animateCameraTo(new THREE.Vector3(1600,900,1600), new THREE.Vector3(0, R_MAX*0.45, 0));
+});
+
+let wireframeOn = true;
+el('btn-wireframe').addEventListener('click', (e)=>{
+  wireframeOn = !wireframeOn;
+  boundaryGroup.visible = wireframeOn;
+  e.currentTarget.classList.toggle('active', wireframeOn);
+});
+
+let uiHidden = false;
+el('btn-hideui').addEventListener('click', (e)=>{
+  uiHidden = !uiHidden;
+  ['top-bar','right-panel'].forEach(id=> el(id).classList.toggle('hidden-ui', uiHidden));
+  e.currentTarget.classList.toggle('active', uiHidden);
+});
+
+function animateCameraTo(pos, target, duration=1100){
+  const startPos = camera.position.clone();
+  const startTarget = controls.target.clone();
+  const t0 = performance.now();
+  function step(now){
+    const t = Math.min(1, (now - t0)/duration);
+    const e = t<0.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2;
+    camera.position.lerpVectors(startPos, pos, e);
+    controls.target.lerpVectors(startTarget, target, e);
+    controls.update();
+    if(t<1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+window.addEventListener('resize', ()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ============================== RENDER LOOP ============================== */
+function animate(){
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+/* ============================== BOOT ============================== */
+buildGeometry(generateSectorData(75000));
+requestAnimationFrame(animate);
+
+setTimeout(()=>{
+  const overlay = document.getElementById('loading-overlay');
+  overlay.style.opacity = '0';
+  setTimeout(()=> overlay.remove(), 550);
+}, 450);
+
+})();
+</script>
+</body>
+</html>
