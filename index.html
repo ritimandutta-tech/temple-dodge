@@ -329,7 +329,7 @@ async function startHeadTracking(){
         if(ts-calT>1200&&calN>10){headBase={x:calX/calN,y:calY/calN};headCalibrating=false;$('hint').textContent='';pop('Head tracking ready')}return}
          {const dd=(a,b)=>Math.hypot(pts[a].x-pts[b].x,pts[a].y-pts[b].y);
        const ear=((dd(159,145)/dd(33,133))+(dd(386,374)/dd(362,263)))/2;
-       const closed=ear<0.16;
+       const closed=ear<0.20;
        if(closed&&!eyeClosed&&state==='over'){if(ts-lastBlinkT<900)$('go').click();lastBlinkT=ts}
        eyeClosed=closed}
       target.x=clamp(soft(headX.filter(x,ts)-headBase.x)*opt.sens,1);
