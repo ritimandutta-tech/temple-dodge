@@ -295,6 +295,7 @@ function loop(t){const dt=paused?0:Math.min((t-prev)/1000,.05);prev=t;
   R.render(S,C);requestAnimationFrame(loop)}
 /* ===== MediaPipe head tracking ===== */
 let landmarkerReady=false,headBase={x:.5,y:.5},calT=0,calN=0,calX=0,calY=0;
+let eyeClosed=false,lastBlinkT=0;
 class OneEuro{ // smooths jitter when still, follows quickly when moving
   constructor(min,beta){this.min=min;this.beta=beta;this.x=null;this.dx=0}
   filter(v,t){if(this.x===null){this.x=v;this.t=t;return v}
@@ -326,6 +327,11 @@ async function startHeadTracking(){
       const ids=[33,263,168,1];let x=0,y=0;for(const i of ids){x+=pts[i].x/4;y+=pts[i].y/4}x=1-x;
       if(headCalibrating){calX+=x;calY+=y;calN++;
         if(ts-calT>1200&&calN>10){headBase={x:calX/calN,y:calY/calN};headCalibrating=false;$('hint').textContent='';pop('Head tracking ready')}return}
+         {const dd=(a,b)=>Math.hypot(pts[a].x-pts[b].x,pts[a].y-pts[b].y);
+       const ear=((dd(159,145)/dd(33,133))+(dd(386,374)/dd(362,263)))/2;
+       const closed=ear<0.16;
+       if(closed&&!eyeClosed&&state==='over'){if(ts-lastBlinkT<900)$('go').click();lastBlinkT=ts}
+       eyeClosed=closed}
       target.x=clamp(soft(headX.filter(x,ts)-headBase.x)*opt.sens,1);
       target.y=clamp(-soft(headY.filter(y,ts)-headBase.y)*opt.sens*1.15,.65);
     })();
